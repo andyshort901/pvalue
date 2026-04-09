@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P-value visualizer — A/B test</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f5f4f0;
+    --bg3: #eeedea;
+    --text: #1a1a18;
+    --text2: #5f5e5a;
+    --text3: #888780;
+    --border: rgba(0,0,0,0.12);
+    --blue: #378ADD;
+    --blue-fill: rgba(55,138,221,0.10);
+    --teal: #1D9E75;
+    --teal-fill: rgba(29,158,117,0.10);
+    --red: #E24B4A;
+    --red-fill: rgba(226,75,74,0.18);
+    --green-text: #3B6D11;
+    --red-text: #A32D2D;
+    --success-bg: #EAF3DE;
+    --success-text: #3B6D11;
+    --danger-bg: #FCEBEB;
+    --danger-text: #A32D2D;
+    --radius: 8px;
+    --radius-lg: 12px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1c;
+      --bg2: #2a2a27;
+      --bg3: #333330;
+      --text: #e8e6df;
+      --text2: #b4b2a9;
+      --text3: #888780;
+      --border: rgba(255,255,255,0.12);
+      --blue: #85B7EB;
+      --blue-fill: rgba(133,183,235,0.10);
+      --teal: #5DCAA5;
+      --teal-fill: rgba(93,202,165,0.10);
+      --red: #F09595;
+      --red-fill: rgba(240,149,149,0.15);
+      --green-text: #97C459;
+      --red-text: #F09595;
+      --success-bg: #173404;
+      --success-text: #97C459;
+      --danger-bg: #501313;
+      --danger-text: #F09595;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 32px 24px;
+    max-width: 820px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 500;
+    margin-bottom: 4px;
+    color: var(--text);
+  }
+
+  .subtitle {
+    font-size: 13px;
+    color: var(--text3);
+    margin-bottom: 24px;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .card {
+    background: var(--bg2);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+
+  .card-label {
+    font-size: 11px;
+    color: var(--text2);
+    margin-bottom: 4px;
+  }
+
+  .card-val {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+
+  .card-sub {
+    font-size: 11px;
+    color: var(--text3);
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .control-group label {
+    font-size: 12px;
+    color: var(--text2);
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  .control-group label strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  input[type="range"] {
+    width: 100%;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--bg3);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--blue);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--blue);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+
+  .legend {
+    display: flex;
+    gap: 18px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--text2);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .swatch-solid {
+    width: 28px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  .swatch-dashed {
+    width: 28px;
+    height: 3px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(90deg, var(--teal) 0, var(--teal) 6px, transparent 6px, transparent 10px);
+  }
+
+  .swatch-area {
+    width: 16px;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--red-fill);
+    border: 1px solid var(--red);
+    opacity: 0.7;
+  }
+
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 300px;
+    margin-bottom: 14px;
+  }
+
+  .verdict {
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    font-size: 13px;
+    line-height: 1.6;
+    margin-top: 4px;
+  }
+
+  .verdict.sig {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+
+  .verdict.insig {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+
+  .explainer {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 0.5px solid var(--border);
+    font-size: 13px;
+    color: var(--text2);
+    line-height: 1.7;
+  }
+
+  .explainer h2 {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+
+  .explainer p { margin-bottom: 10px; }
+
+  footer {
+    margin-top: 32px;
+    font-size: 11px;
+    color: var(--text3);
+    text-align: center;
+  }
+
+  @media (max-width: 520px) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    .controls { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>P-value visualizer</h1>
+<p class="subtitle">A/B test — overlapping sampling distributions</p>
+
+<div class="cards">
+  <div class="card">
+    <div class="card-label">Control mean</div>
+    <div class="card-val">5.0%</div>
+    <div class="card-sub">conversion rate</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Variant mean</div>
+    <div class="card-val" id="card-b">6.5%</div>
+    <div class="card-sub">conversion rate</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Difference</div>
+    <div class="card-val" id="card-diff">+1.5pp</div>
+    <div class="card-sub">variant − control</div>
+  </div>
+  <div class="card">
+    <div class="card-label">p-value</div>
+    <div class="card-val" id="card-p" style="color: var(--green-text)">0.006</div>
+    <div class="card-sub" id="card-sig">significant α=0.05</div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="control-group">
+    <label>Variant conversion rate: <strong id="out-b">6.5%</strong></label>
+    <input type="range" id="sl-b" min="1" max="15" step="0.5" value="6.5">
+  </div>
+  <div class="control-group">
+    <label>Sample size (each group): <strong id="out-n">2,000</strong></label>
+    <input type="range" id="sl-n" min="100" max="5000" step="100" value="2000">
+  </div>
+</div>
+
+<div class="legend">
+  <div class="legend-item">
+    <div class="swatch-solid" style="background: var(--blue)"></div>
+    Control
+  </div>
+  <div class="legend-item">
+    <div class="swatch-dashed"></div>
+    Variant
+  </div>
+  <div class="legend-item">
+    <div class="swatch-area"></div>
+    p-value region
+  </div>
+</div>
+
+<div class="chart-wrap">
+  <canvas id="distChart" role="img" aria-label="Overlapping sampling distributions for control and variant groups">
+    Two overlapping normal distributions with p-value tail region shaded.
+  </canvas>
+</div>
+
+<div id="verdict" class="verdict sig"></div>
+
+<div class="explainer">
+  <h2>How to read this chart</h2>
+  <p>Each curve is the <em>sampling distribution</em> of the conversion rate — the range of means you'd observe across many repetitions of the experiment. Width is set by sample size: more data → narrower curves → easier to separate the groups.</p>
+  <p>The <span style="color:var(--red)">red shaded region</span> is the p-value: the tail of the control distribution that extends as far as (or further than) the variant's mean. It answers: "if both groups were truly identical, how often would chance produce a gap this large?"</p>
+  <p>The p-value is <em>not</em> the total overlap between the curves — it's specifically that one tail slice. A small red region means the observed difference is unlikely under the null hypothesis.</p>
+</div>
+
+<footer>Drag the sliders to explore. Control rate fixed at 5.0%. Two-tailed z-test for proportions.</footer>
+
+<script>
+const RATE_A = 5.0;
+let rateB = 6.5, n = 2000;
+
+function normPDF(x, mu, sigma) {
+  return Math.exp(-0.5 * ((x - mu) / sigma) ** 2) / (sigma * Math.sqrt(2 * Math.PI));
+}
+
+function normCDF(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const poly = t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  const p = 1 - normPDF(Math.abs(z), 0, 1) * poly;
+  return z >= 0 ? p : 1 - p;
+}
+
+function buildData(rb, sn) {
+  const pa = RATE_A / 100, pb = rb / 100;
+  const seA = Math.sqrt(pa * (1 - pa) / sn);
+  const seB = Math.sqrt(pb * (1 - pb) / sn);
+  const diff = pb - pa;
+  const seDiff = Math.sqrt(pa * (1 - pa) / sn + pb * (1 - pb) / sn);
+  const z = diff / seDiff;
+  const pval = 2 * (1 - normCDF(Math.abs(z)));
+
+  const lo = Math.min(pa, pb) - 5 * Math.max(seA, seB);
+  const hi = Math.max(pa, pb) + 5 * Math.max(seA, seB);
+  const steps = 300;
+  const step = (hi - lo) / steps;
+  const threshold = pa + Math.abs(diff);
+
+  const labels = [], dA = [], dB = [], tail = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = lo + i * step;
+    labels.push(x);
+    dA.push(normPDF(x, pa, seA));
+    dB.push(normPDF(x, pb, seB));
+    tail.push(x >= threshold ? Math.max(normPDF(x, pa, seA), normPDF(x, pb, seB)) : null);
+  }
+  return { labels, dA, dB, tail, pa, pb, seA, seB, z, pval, diff };
+}
+
+const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+const BLUE   = isDark ? '#85B7EB' : '#378ADD';
+const TEAL   = isDark ? '#5DCAA5' : '#1D9E75';
+const RED    = isDark ? '#F09595' : '#E24B4A';
+const BLUE_F = isDark ? 'rgba(133,183,235,0.10)' : 'rgba(55,138,221,0.10)';
+const TEAL_F = isDark ? 'rgba(93,202,165,0.10)'  : 'rgba(29,158,117,0.10)';
+const RED_F  = isDark ? 'rgba(240,149,149,0.15)'  : 'rgba(226,75,74,0.18)';
+const TICK   = isDark ? '#888780' : '#888780';
+
+const ctx = document.getElementById('distChart').getContext('2d');
+let d = buildData(rateB, n);
+
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: d.labels,
+    datasets: [
+      {
+        label: 'Control',
+        data: d.dA,
+        borderColor: BLUE,
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: 'origin',
+        backgroundColor: BLUE_F,
+        tension: 0.4
+      },
+      {
+        label: 'Variant',
+        data: d.dB,
+        borderColor: TEAL,
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: 'origin',
+        backgroundColor: TEAL_F,
+        tension: 0.4,
+        borderDash: [6, 3]
+      },
+      {
+        label: 'p-value region',
+        data: d.tail,
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        fill: 'origin',
+        backgroundColor: RED_F,
+        tension: 0.4
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: { duration: 250 },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          title: items => (items[0].parsed.x * 100).toFixed(2) + '%',
+          label: item => item.dataset.label + ': ' + item.parsed.y.toFixed(1)
+        }
+      }
+    },
+    scales: {
+      x: {
+        type: 'linear',
+        ticks: {
+          callback: v => (v * 100).toFixed(1) + '%',
+          maxTicksLimit: 8,
+          color: TICK,
+          font: { size: 11 }
+        },
+        grid: { color: 'rgba(136,135,128,0.12)' },
+        title: { display: true, text: 'Conversion rate', color: TICK, font: { size: 11 } }
+      },
+      y: { display: false, min: 0 }
+    }
+  },
+  plugins: [{
+    id: 'meanlines',
+    afterDraw(ch) {
+      const { ctx: c, scales: { x }, chartArea: { top, bottom } } = ch;
+      [[RATE_A / 100, BLUE], [rateB / 100, TEAL]].forEach(([val, col]) => {
+        const xp = x.getPixelForValue(val);
+        c.save();
+        c.beginPath();
+        c.setLineDash([4, 3]);
+        c.strokeStyle = col;
+        c.lineWidth = 1.2;
+        c.globalAlpha = 0.65;
+        c.moveTo(xp, top);
+        c.lineTo(xp, bottom);
+        c.stroke();
+        c.restore();
+      });
+    }
+  }]
+});
+
+function update() {
+  const d2 = buildData(rateB, n);
+  chart.data.labels = d2.labels;
+  chart.data.datasets[0].data = d2.dA;
+  chart.data.datasets[1].data = d2.dB;
+  chart.data.datasets[2].data = d2.tail;
+  chart.update();
+
+  const diffPP = (rateB - RATE_A).toFixed(1);
+  document.getElementById('card-b').textContent = rateB.toFixed(1) + '%';
+  document.getElementById('card-diff').textContent = (d2.diff >= 0 ? '+' : '') + diffPP + 'pp';
+
+  const pStr = d2.pval < 0.001 ? '<0.001' : d2.pval.toFixed(3);
+  const sig = d2.pval < 0.05;
+  const pEl = document.getElementById('card-p');
+  pEl.textContent = pStr;
+  pEl.style.color = sig ? 'var(--green-text)' : 'var(--red-text)';
+  document.getElementById('card-sig').textContent = sig ? 'significant α=0.05' : 'not significant α=0.05';
+
+  const v = document.getElementById('verdict');
+  v.className = 'verdict ' + (sig ? 'sig' : 'insig');
+  v.textContent = sig
+    ? 'The two distributions are well separated. The red region — where a control-group result would reach the variant\'s mean — has area p = ' + pStr + '. We reject H₀.'
+    : 'The distributions overlap heavily. The red tail region is large (p = ' + pStr + '), meaning a gap this large could easily arise by chance. We fail to reject H₀.';
+}
+
+document.getElementById('sl-b').addEventListener('input', e => {
+  rateB = parseFloat(e.target.value);
+  document.getElementById('out-b').textContent = rateB.toFixed(1) + '%';
+  update();
+});
+
+document.getElementById('sl-n').addEventListener('input', e => {
+  n = parseInt(e.target.value);
+  document.getElementById('out-n').textContent = n.toLocaleString();
+  update();
+});
+
+update();
+</script>
+</body>
+</html>
